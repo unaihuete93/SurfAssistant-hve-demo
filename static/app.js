@@ -1,14 +1,19 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
-const { groupDays, formatTime, direction } = ForecastUtils;
+const { groupDays, groupSlots, rateSlot, formatTime, direction } = ForecastUtils;
 const state = {
   forecast: null,
   days: new Map(),
+  slots: new Map(),
   day: null,
   hour: 0,
   selectedLocation: null,
   request: null,
+  windRequest: null,
+  wind: null,
+  windStatus: "loading",
+  windError: "",
   searchRequest: null,
   searchCache: new Map()
 };
@@ -95,7 +100,80 @@ $("search-form").addEventListener("submit", async event => {
   }
 });
 
-async function selectLocation(location) {
+function showMap(location, label) {
+  const { latitude, longitude } = location;
+  const west = Math.max(-180, longitude - 0.035);
+  const east = Math.min(180, longitude + 0.035);
+  const south = Math.max(-90, latitude - 0.02);
+  const north = Math.min(90, latitude + 0.02);
+  const params = new URLSearchParams({
+    bbox: `${west},${south},${east},${north}`,
+    layer: "mapnik",
+    marker: `${latitude},${longitude}`
+  });
+  $("location-map").src = `https://www.openstreetmap.org/export/embed.html?${params}`;
+  $("location-map").title = `Map of ${label}`;
+  $("map-link").href = `https://www.openstreetmap.org/?mlat=${latitude}&mlon=${longitude}#map=13/${latitude}/${longitude}`;
+  $("map-card").hidden = false;
+}
+
+async function loadWind(location) {
+  if (state.windRequest) state.windRequest.abort();
+  const controller = new AbortController();
+  state.windRequest = controller;
+  state.wind = null;
+  state.windStatus = "loading";
+  state.windError = "";
+  renderWind();
+  try {
+    const params = new URLSearchParams({ latitude: location.latitude, longitude: location.longitude });
+    const wind = await getJSON(`/api/wind?${params}`, controller.signal);
+    if (controller.signal.aborted) return;
+    state.wind = {
+      hourly: wind.hourly,
+      units: wind.hourly_units,
+      indices: new Map(wind.hourly.time.map((time, index) => [time, index]))
+    };
+    state.windStatus = "ready";
+  } catch (error) {
+    if (controller.signal.aborted || error.name === "AbortError") return;
+    state.windStatus = "error";
+    state.windError = error.message;
+  } finally {
+    if (state.windRequest === controller) state.windRequest = null;
+    if (!controller.signal.aborted) renderWind();
+  }
+}
+
+function renderWind() {
+  if (state.windStatus === "loading") {
+    $("wind-value").textContent = "Loading…";
+    $("wind-status").textContent = "Loading modeled wind forecast.";
+    return;
+  }
+  if (state.windStatus === "error") {
+    $("wind-value").textContent = "Unavailable";
+    $("wind-status").textContent = `${state.windError || "Wind forecast unavailable."} Marine forecasts can still be viewed.`;
+    return;
+  }
+  if (!state.forecast || !state.days.has(state.day)) return;
+  const time = state.forecast.hourly.time[state.days.get(state.day)[state.hour]];
+  const index = state.wind.indices.get(time);
+  if (index === undefined) {
+    $("wind-value").textContent = "Unavailable";
+    $("wind-status").textContent = "No wind forecast is available for this hour.";
+    return;
+  }
+  const speed = state.wind.hourly.wind_speed_10m[index];
+  const bearing = state.wind.hourly.wind_direction_10m[index];
+  const missing = [];
+  if (!Number.isFinite(speed)) missing.push("speed");
+  if (!Number.isFinite(bearing)) missing.push("direction");
+  $("wind-value").textContent = `${Number.isFinite(speed) ? formatValue(speed, state.wind.units.wind_speed_10m) : "Unavailable"} · ${Number.isFinite(bearing) ? direction(bearing) : "Unavailable"}`;
+  $("wind-status").textContent = `${missing.length ? `Wind ${missing.join(" and ")} unavailable for this hour. ` : ""}Modeled wind; onshore or offshore depends on the break.`;
+}
+
+async function selectLocation(location, { scroll = true } = {}) {
   const label = [location.name, location.region, location.country].filter(Boolean).join(", ");
   $("location-query").value = label;
   $("search-results").replaceChildren();
@@ -104,7 +182,7 @@ async function selectLocation(location) {
       state.selectedLocation.latitude === location.latitude &&
       state.selectedLocation.longitude === location.longitude &&
       state.forecast) {
-    $("forecast-section").scrollIntoView({ behavior: "smooth", block: "start" });
+    if (scroll) $("forecast-section").scrollIntoView({ behavior: "smooth", block: "start" });
     return;
   }
   if (state.request) state.request.abort();
@@ -112,6 +190,8 @@ async function selectLocation(location) {
   state.request = controller;
   state.selectedLocation = location;
   state.forecast = null;
+  showMap(location, label);
+  loadWind(location);
   $("dashboard").hidden = true;
   message($("forecast-status"), "Reading the ocean…", `Loading the marine forecast for ${label}.`);
   try {
@@ -126,6 +206,10 @@ async function selectLocation(location) {
     state.forecast = forecast;
     state.days = days;
     const times = forecast.hourly.time;
+    state.slots = new Map([...days.keys()].map(day => [day, []]));
+    for (const slot of groupSlots(times, forecast.timezone)) {
+      state.slots.get(slot.date)?.push(slot);
+    }
     const visibleIndices = [...days.values()].flat();
     let initialIndex = visibleIndices.find(index => times[index] >= Date.now() / 1000);
     if (initialIndex === undefined) initialIndex = visibleIndices[visibleIndices.length - 1];
@@ -137,7 +221,7 @@ async function selectLocation(location) {
     $("dashboard").hidden = false;
     render();
   } catch (error) {
-    if (error.name !== "AbortError") {
+    if (!controller.signal.aborted && error.name !== "AbortError") {
       message($("forecast-status"), "Forecast unavailable", `${error.message} Try another coastal location.`);
     }
   } finally {
@@ -151,6 +235,7 @@ function formatValue(value, unit, decimals = 1) {
 
 function render() {
   renderDays();
+  renderSlots();
   renderSelectedHour();
   renderTable();
   renderCharts();
@@ -180,6 +265,51 @@ function renderDays() {
     button.addEventListener("click", () => {
       state.day = key;
       state.hour = 0;
+      container.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+      button.setAttribute("aria-pressed", "true");
+      renderSlots();
+      renderSelectedHour();
+      renderTable();
+      renderCharts();
+    });
+    container.append(button);
+  }
+}
+
+function renderSlots() {
+  const container = $("slot-selector");
+  container.replaceChildren();
+  const { hourly, hourly_units: units } = state.forecast;
+  const indices = state.days.get(state.day);
+  const selectedIndex = indices[state.hour];
+  for (const slot of state.slots.get(state.day) || []) {
+    const rated = rateSlot(slot, hourly, units);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "slot-button";
+    button.dataset.rating = rated.rating;
+    button.disabled = !slot.samples.length;
+    button.setAttribute("aria-pressed", String(slot.samples.some(sample => sample.index === selectedIndex)));
+
+    const time = document.createElement("strong");
+    time.textContent = `${String(slot.startHour).padStart(2, "0")}:00–${String(slot.endHour).padStart(2, "0")}:00`;
+    const rating = document.createElement("span");
+    rating.className = "slot-rating";
+    rating.textContent = rated.rating === "unavailable"
+      ? "Unavailable"
+      : `${rated.rating[0].toUpperCase()}${rated.rating.slice(1)} estimate`;
+    const coverage = document.createElement("span");
+    coverage.className = "slot-meta";
+    coverage.textContent = `${rated.coverage.valid}/${rated.coverage.expected} valid hours${rated.partial ? " · Partial" : ""}`;
+    const detail = document.createElement("span");
+    detail.className = "slot-meta";
+    detail.textContent = rated.averages
+      ? `Avg. swell ≈${rated.averages.swell_wave_height.toFixed(1)} m · ${rated.averages.swell_wave_period.toFixed(1)} s`
+      : "Swell estimate unavailable";
+    button.append(time, rating, coverage, detail);
+    button.addEventListener("click", () => {
+      const first = slot.samples.reduce((a, b) => a.timestamp <= b.timestamp ? a : b);
+      state.hour = indices.indexOf(first.index);
       container.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
       button.setAttribute("aria-pressed", "true");
       renderSelectedHour();
@@ -214,10 +344,12 @@ function renderSelectedHour() {
   $("slider-time").textContent = hourLabel;
   $("height-unit").textContent = units.wave_height;
   $("period-unit").textContent = units.wave_period;
+  renderWind();
 }
 
 $("hour-slider").addEventListener("input", event => {
   state.hour = Number(event.target.value);
+  renderSlots();
   renderSelectedHour();
   renderCharts();
 });
@@ -306,6 +438,7 @@ function drawChart(container, primary, secondary) {
     const rect = svg.getBoundingClientRect();
     const viewX = (event.clientX - rect.left) / rect.width * width;
     state.hour = Math.max(0, Math.min(indices.length - 1, Math.round((viewX - left) / graphWidth * (indices.length - 1))));
+    renderSlots();
     renderSelectedHour();
     renderCharts();
   });
@@ -315,4 +448,18 @@ function drawChart(container, primary, secondary) {
 function renderCharts() {
   drawChart($("height-chart"), "wave_height", "swell_wave_height");
   drawChart($("period-chart"), "wave_period", "swell_wave_period");
+}
+
+function initializeDefault() {
+  return selectLocation({
+    name: "Donostia / San Sebastian",
+    region: "Basque Country",
+    country: "Spain",
+    latitude: 43.31283,
+    longitude: -1.97499
+  }, { scroll: false });
+}
+
+if (typeof document.addEventListener === "function") {
+  document.addEventListener("DOMContentLoaded", initializeDefault, { once: true });
 }
