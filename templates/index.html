@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sideline | Surf forecast</title>
+  <title>SurfLagun | Surf forecast</title>
   <script>
     (() => {
       const param = new URLSearchParams(window.location.search).get("scoutTheme");
@@ -19,7 +19,7 @@
 <body>
   <header class="site-header">
     <div class="shell header-inner">
-      <a class="brand" href="/" aria-label="Sideline home"><span class="brand-mark" aria-hidden="true">≈</span><span>sideline<span class="brand-dot">.</span></span></a>
+      <a class="brand" href="/" aria-label="SurfLagun home"><span class="brand-mark" aria-hidden="true">≈</span><span>SurfLagun<span class="brand-dot">.</span></span></a>
       <div class="header-note"><span class="status-dot"></span> THE OCEAN, AT A GLANCE</div>
       <a class="header-link" href="#about">About the data <span aria-hidden="true">↗</span></a>
     </div>
@@ -31,15 +31,6 @@
         <p class="eyebrow"><span class="eyebrow-line"></span> YOUR WINDOW TO THE WATER</p>
         <h1>Find your next<br><em>good day out.</em></h1>
         <p class="intro-copy">A little more ocean in your everyday. Explore the waves, find your rhythm, and know before you go.</p>
-      </div>
-      <div class="intro-art" aria-hidden="true">
-        <div class="art-sun"></div>
-        <svg viewBox="0 0 360 160" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M0 112C45 112 57 62 105 62C149 62 152 116 198 116C243 116 252 74 298 74C326 74 344 91 360 102"/>
-          <path d="M0 133C45 133 57 83 105 83C149 83 152 137 198 137C243 137 252 95 298 95C326 95 344 112 360 123"/>
-          <path d="M0 154C45 154 57 104 105 104C149 104 152 158 198 158C243 158 252 116 298 116C326 116 344 133 360 144"/>
-        </svg>
-        <span class="art-label">A BETTER WAY TO CHECK THE WAVES</span>
       </div>
     </section>
 
@@ -70,6 +61,12 @@
         <p>Search for a location above to see its marine forecast.</p>
       </div>
 
+      <section id="map-card" class="card map-card" aria-labelledby="map-heading" hidden>
+        <div class="card-heading"><div><p class="section-kicker">ON THE MAP</p><h3 id="map-heading">Selected location</h3></div></div>
+        <iframe id="location-map" title="Map of the selected location" loading="lazy"></iframe>
+        <p class="card-description">Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Loading the map shares the selected coordinates and your IP address with OpenStreetMap. <a id="map-link" target="_blank" rel="noopener noreferrer">Open map in a new tab</a>.</p>
+      </section>
+
       <div id="dashboard" hidden>
         <div class="location-bar">
           <div><span class="location-pin" aria-hidden="true">⌁</span> <strong id="location-name"></strong><span id="location-coordinates"></span></div>
@@ -80,6 +77,15 @@
             <section class="card day-card" aria-labelledby="day-heading">
               <div class="card-heading"><div><p class="section-kicker">LOOK AHEAD</p><h3 id="day-heading">Pick a day</h3></div><span class="muted small">Local time</span></div>
               <div id="day-selector" class="day-selector" aria-label="Forecast day"></div>
+            </section>
+
+            <section class="card slots-card" aria-labelledby="slots-heading">
+              <div class="card-heading"><div><p class="section-kicker">PLAN YOUR DAY</p><h3 id="slots-heading">Three-hour outlook</h3></div><span class="muted small">Local time</span></div>
+              <p class="card-description">An illustrative swell estimate, not a surf or safety assessment. Wind, tides, exposure and hazards are not included. Check local conditions and advice.</p>
+              <div id="slot-selector" class="slot-selector" aria-label="Three-hour forecast slots"></div>
+              <details class="metric-help"><summary>How are these estimates calculated?</summary>
+                <p>We average available hourly swell height and period within each local-time slot. Green: 0.5–2.0 m and at least 10 s. Yellow: 0.3–2.5 m and at least 7 s, otherwise red. Ratings use unrounded averages; displayed values are rounded. Missing measurements are unavailable; partial slots use only the hours shown. These are illustrative thresholds, not universal surf quality or safety limits.</p>
+              </details>
             </section>
 
             <section class="card chart-card" aria-labelledby="height-heading">
@@ -104,6 +110,8 @@
               <div class="metric-row"><span>Wave period</span><strong id="period-value">—</strong></div>
               <div class="metric-row"><span>Swell height</span><strong id="swell-value">—</strong></div>
               <div class="metric-row"><span>Swell period</span><strong id="swell-period-value">—</strong></div>
+              <div class="metric-row"><span>Forecast wind</span><strong id="wind-value">Loading…</strong></div>
+              <p id="wind-status" class="card-description" role="status"></p>
               <div class="divider"></div>
               <label class="hour-label" for="hour-slider">Explore the day <strong id="slider-time"></strong></label>
               <input id="hour-slider" type="range" min="0" max="0" value="0" step="1">
@@ -124,12 +132,22 @@
           <p class="card-description">Times are local to the selected location. Missing data is shown as a dash.</p>
           <div class="table-scroll"><table><thead><tr><th scope="col">Time</th><th scope="col">Wave height</th><th scope="col">Wave period</th><th scope="col">Wave direction</th><th scope="col">Swell height</th><th scope="col">Swell period</th><th scope="col">Swell direction</th></tr></thead><tbody id="forecast-table"></tbody></table></div>
         </details>
+        <details class="card help-card">
+          <summary>Understanding the forecast</summary>
+          <dl>
+            <dt>Wave height</dt><dd>Significant wave height is an average of the highest third of waves; individual waves can be higher. It is not breaking surf height.</dd>
+            <dt>Swell height</dt><dd>The modeled height of waves that have travelled away from the wind that created them.</dd>
+            <dt>Period</dt><dd>Seconds between wave crests. Longer-period swell carries energy differently, but is not always better or safer.</dd>
+            <dt>Direction</dt><dd>The compass direction waves or swell come from. Whether they reach a break depends on the coastline.</dd>
+            <dt>Forecast wind</dt><dd>Modeled wind speed and the direction it comes from; local conditions may differ. The app does not determine onshore or offshore wind.</dd>
+          </dl>
+        </details>
       </div>
     </section>
   </main>
   <footer id="about" class="site-footer">
     <div class="shell footer-inner">
-      <div><a class="brand" href="/">sideline<span class="brand-dot">.</span></a><p>Made for the moments between tides.</p></div>
+      <div><a class="brand" href="/">SurfLagun<span class="brand-dot">.</span></a><p>Made for the moments between tides.</p></div>
       <div class="footer-copy"><p>Forecasts are model estimates, not observations or safety advice. Coastal accuracy and availability vary.</p><p><a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a> · Location data by <a href="https://www.geonames.org/">GeoNames</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></p><p>Wave model sources: <a href="https://marine.copernicus.eu/">Copernicus Marine Service</a> / <a href="https://meteofrance.com/">Météo-France</a>, <a href="https://www.ecmwf.int/">ECMWF</a>, <a href="https://www.weather.gov/ncep/">NOAA NCEP</a>, and <a href="https://www.dwd.de/">DWD</a>.</p><p>Data is presented in charts and local time. Open-Meteo's free API is for non-commercial use and is rate-limited.</p></div>
     </div>
   </footer>

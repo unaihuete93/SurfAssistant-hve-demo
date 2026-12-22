@@ -12,6 +12,8 @@ app = Flask(__name__)
 
 GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
 MARINE_URL = "https://marine-api.open-meteo.com/v1/marine"
+WEATHER_URL = "https://api.open-meteo.com/v1/forecast"
+WIND_FIELDS = ("wind_speed_10m", "wind_direction_10m")
 HOURLY_FIELDS = (
     "wave_height",
     "wave_period",
@@ -123,6 +125,53 @@ def forecast():
             for value in hourly[field]
         ):
             return jsonify(error="The forecast service returned an invalid response."), 502
+    return jsonify(timezone=data["timezone"], hourly=hourly, hourly_units=units)
+
+
+@app.get("/api/wind")
+def wind():
+    try:
+        latitude = float(request.args.get("latitude", ""))
+        longitude = float(request.args.get("longitude", ""))
+    except ValueError:
+        return jsonify(error="Enter valid latitude and longitude coordinates."), 400
+    if not (math.isfinite(latitude) and math.isfinite(longitude) and -90 <= latitude <= 90 and -180 <= longitude <= 180):
+        return jsonify(error="Latitude or longitude is out of range."), 400
+
+    try:
+        data = fetch_json(WEATHER_URL, {
+            "latitude": latitude,
+            "longitude": longitude,
+            "hourly": ",".join(WIND_FIELDS),
+            "forecast_days": 7,
+            "timezone": "auto",
+            "timeformat": "unixtime",
+        })
+    except ForecastError as exc:
+        return jsonify(error=str(exc)), 502
+
+    def finite_number(value):
+        return not isinstance(value, bool) and (
+            isinstance(value, int) or isinstance(value, float) and math.isfinite(value)
+        )
+
+    hourly = data.get("hourly")
+    units = data.get("hourly_units")
+    if (
+        not isinstance(data.get("timezone"), str)
+        or not isinstance(hourly, dict)
+        or not isinstance(units, dict)
+        or not isinstance(hourly.get("time"), list)
+        or not all(finite_number(value) for value in hourly["time"])
+        or any(
+            not isinstance(hourly.get(field), list)
+            or len(hourly[field]) != len(hourly["time"])
+            or not isinstance(units.get(field), str)
+            or any(value is not None and not finite_number(value) for value in hourly[field])
+            for field in WIND_FIELDS
+        )
+    ):
+        return jsonify(error="The wind service returned an invalid response."), 502
     return jsonify(timezone=data["timezone"], hourly=hourly, hourly_units=units)
 
 
