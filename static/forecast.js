@@ -96,6 +96,7 @@
     const samples = slot.samples;
     const heights = hourly?.swell_wave_height;
     const periods = hourly?.swell_wave_period;
+    const supportedUnits = units?.swell_wave_height === "m" && units?.swell_wave_period === "s";
     const validMetric = value => typeof value === "number" && Number.isFinite(value) && value >= 0;
     const validSample = sample => validMetric(heights?.[sample.index]) && validMetric(periods?.[sample.index]);
     const expected = new Set(slot.expectedTimestamps);
@@ -107,10 +108,10 @@
     }
     for (const timestamp of invalidInstants) validInstants.delete(timestamp);
     const result = {
-      ...slot, coverage: { ...slot.coverage, valid: validInstants.size },
+      ...slot, coverage: { ...slot.coverage, valid: supportedUnits ? validInstants.size : 0 },
       averages: null, rating: "unavailable"
     };
-    if (units?.swell_wave_height !== "m" || units?.swell_wave_period !== "s" ||
+    if (!supportedUnits ||
         new Set(samples.map(sample => sample.timestamp)).size !== samples.length ||
         !samples.length || !samples.every(validSample)) return result;
 

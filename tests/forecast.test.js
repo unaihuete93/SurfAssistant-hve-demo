@@ -93,8 +93,12 @@ test("rates valid partial slots but makes missing metrics and unsupported units 
     assert.equal(result.coverage.valid, 1);
   }
   assert.equal(rateSlot(slot, { ...hourly, swell_wave_period: [10] }, units).rating, "unavailable");
-  assert.equal(rateSlot(slot, hourly, { ...units, swell_wave_height: "ft" }).rating, "unavailable");
-  assert.equal(rateSlot(slot, hourly, { ...units, swell_wave_period: "seconds" }).rating, "unavailable");
+  for (const unsupported of [{ ...units, swell_wave_height: "ft" }, { ...units, swell_wave_period: "seconds" }]) {
+    const result = rateSlot(slot, hourly, unsupported);
+    assert.equal(result.rating, "unavailable");
+    assert.equal(result.coverage.valid, 0);
+    assert.equal(result.coverage.observed, 2);
+  }
   assert.equal(rateSlot(groupSlots([0], "UTC")[1], hourly, units).rating, "unavailable");
 });
 

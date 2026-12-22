@@ -279,3 +279,15 @@ test("missing wind components are explicit while available components remain vis
     assert.equal(app.element("dashboard").hidden, false);
   }
 });
+
+test("unsupported swell units do not count as valid hours", async () => {
+  const forecast = forecastFixture();
+  forecast.hourly_units.swell_wave_height = "ft";
+  const app = createApp(url => Promise.resolve(url.startsWith("/api/wind?")
+    ? { ok: false, json: async () => ({ error: "Unavailable" }) }
+    : jsonResponse(forecast)));
+  await vm.runInContext("initializeDefault()", app.context);
+  const slot = app.element("slot-selector").children[0];
+  assert.equal(slot.children[1].textContent, "Unavailable");
+  assert.equal(slot.children[2].textContent, "0/3 valid hours");
+});
