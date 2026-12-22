@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sideline | Surf forecast</title>
+  <script>
+    (() => {
+      const param = new URLSearchParams(window.location.search).get("scoutTheme");
+      const theme =
+        param || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      document.documentElement.setAttribute("data-theme", theme);
+    })();
+  </script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="{{ url_for('static', filename='forecast.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="/" aria-label="Sideline home"><span class="brand-mark" aria-hidden="true">≈</span><span>sideline<span class="brand-dot">.</span></span></a>
+      <div class="header-note"><span class="status-dot"></span> THE OCEAN, AT A GLANCE</div>
+      <a class="header-link" href="#about">About the data <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="intro">
+      <div>
+        <p class="eyebrow"><span class="eyebrow-line"></span> YOUR WINDOW TO THE WATER</p>
+        <h1>Find your next<br><em>good day out.</em></h1>
+        <p class="intro-copy">A little more ocean in your everyday. Explore the waves, find your rhythm, and know before you go.</p>
+      </div>
+      <div class="intro-art" aria-hidden="true">
+        <div class="art-sun"></div>
+        <svg viewBox="0 0 360 160" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M0 112C45 112 57 62 105 62C149 62 152 116 198 116C243 116 252 74 298 74C326 74 344 91 360 102"/>
+          <path d="M0 133C45 133 57 83 105 83C149 83 152 137 198 137C243 137 252 95 298 95C326 95 344 112 360 123"/>
+          <path d="M0 154C45 154 57 104 105 104C149 104 152 158 198 158C243 158 252 116 298 116C326 116 344 133 360 144"/>
+        </svg>
+        <span class="art-label">A BETTER WAY TO CHECK THE WAVES</span>
+      </div>
+    </section>
+
+    <section class="search-panel" aria-labelledby="search-title">
+      <div class="search-heading">
+        <div><p class="section-kicker">01 / FIND A PLACE</p><h2 id="search-title">Where are we headed?</h2></div>
+        <p>Search a coastal town or location to get started.</p>
+      </div>
+      <form id="search-form" class="search-form" role="search">
+        <label class="sr-only" for="location-query">Search for a location</label>
+        <span class="search-icon" aria-hidden="true">⌕</span>
+        <input id="location-query" name="q" type="search" placeholder="Try San Sebastián, Lisbon, or Sydney" autocomplete="off" minlength="2" maxlength="100" required>
+        <button type="submit">Search locations <span aria-hidden="true">→</span></button>
+      </form>
+      <p class="search-hint">Search results are places, not necessarily surf breaks.</p>
+      <p id="search-status" class="message" role="status" aria-live="polite"></p>
+      <ul id="search-results" class="results" aria-label="Matching locations"></ul>
+    </section>
+
+    <section id="forecast-section" class="forecast-section" aria-labelledby="forecast-title">
+      <div class="section-heading">
+        <div><p class="section-kicker">02 / THE FORECAST</p><h2 id="forecast-title">Your ocean outlook.</h2></div>
+        <p>Seven days, one clearer picture.</p>
+      </div>
+      <div id="forecast-status" class="empty-state" role="status" aria-live="polite">
+        <span class="empty-icon" aria-hidden="true">≈</span>
+        <h3>Let's find your coast.</h3>
+        <p>Search for a location above to see its marine forecast.</p>
+      </div>
+
+      <div id="dashboard" hidden>
+        <div class="location-bar">
+          <div><span class="location-pin" aria-hidden="true">⌁</span> <strong id="location-name"></strong><span id="location-coordinates"></span></div>
+          <span class="forecast-badge"><span class="status-dot"></span> 7-DAY FORECAST</span>
+        </div>
+        <div class="dashboard-grid">
+          <div class="main-column">
+            <section class="card day-card" aria-labelledby="day-heading">
+              <div class="card-heading"><div><p class="section-kicker">LOOK AHEAD</p><h3 id="day-heading">Pick a day</h3></div><span class="muted small">Local time</span></div>
+              <div id="day-selector" class="day-selector" aria-label="Forecast day"></div>
+            </section>
+
+            <section class="card chart-card" aria-labelledby="height-heading">
+              <div class="card-heading"><div><p class="section-kicker">THE BIG PICTURE</p><h3 id="height-heading">Wave height</h3><p class="card-description">Significant wave height throughout the day; individual waves can be higher.</p></div><span class="chart-unit" id="height-unit">m</span></div>
+              <div class="legend"><span><i class="legend-line"></i> Wave height</span><span><i class="legend-line secondary"></i> Swell height</span></div>
+              <div id="height-chart" class="chart" aria-hidden="true"></div>
+            </section>
+
+            <section class="card chart-card" aria-labelledby="period-heading">
+              <div class="card-heading"><div><p class="section-kicker">BETWEEN THE SETS</p><h3 id="period-heading">Wave period</h3><p class="card-description">Time between successive waves.</p></div><span class="chart-unit" id="period-unit">s</span></div>
+              <div class="legend"><span><i class="legend-line"></i> Wave period</span><span><i class="legend-line secondary"></i> Swell period</span></div>
+              <div id="period-chart" class="chart compact-chart" aria-hidden="true"></div>
+            </section>
+          </div>
+          <aside class="side-column" aria-label="Selected hour conditions">
+            <section class="card snapshot">
+              <div class="card-heading"><div><p class="section-kicker">THE DETAILS</p><h3>At a glance</h3></div><span aria-hidden="true" class="spark">✳</span></div>
+              <p class="snapshot-date" id="selected-time"></p>
+              <div class="hero-value"><strong id="wave-value">—</strong><span id="wave-value-unit">m</span></div>
+              <p class="muted">WAVE HEIGHT</p>
+              <div class="divider"></div>
+              <div class="metric-row"><span>Wave period</span><strong id="period-value">—</strong></div>
+              <div class="metric-row"><span>Swell height</span><strong id="swell-value">—</strong></div>
+              <div class="metric-row"><span>Swell period</span><strong id="swell-period-value">—</strong></div>
+              <div class="divider"></div>
+              <label class="hour-label" for="hour-slider">Explore the day <strong id="slider-time"></strong></label>
+              <input id="hour-slider" type="range" min="0" max="0" value="0" step="1">
+              <div class="range-labels"><span>FIRST HOUR</span><span>LAST HOUR</span></div>
+            </section>
+            <section class="card direction-card">
+              <p class="section-kicker">FIND YOUR BEARING</p><h3>Wave direction</h3>
+              <p class="card-description">Direction the waves are coming from.</p>
+              <div class="compass" aria-hidden="true"><span class="north">N</span><span class="east">E</span><span class="south">S</span><span class="west">W</span><span id="compass-arrow" class="compass-arrow">↑</span></div>
+              <div class="direction-value" id="direction-value">—</div>
+              <p class="muted small">Swell direction: <span id="swell-direction">—</span></p>
+            </section>
+            <div class="note-card"><span aria-hidden="true">✳</span><p><strong>A note from the ocean</strong><br>Conditions can change quickly. Check local advice and your surroundings before heading out.</p></div>
+          </aside>
+        </div>
+        <details class="card table-card">
+          <summary>View hourly forecast data <span aria-hidden="true">↗</span></summary>
+          <p class="card-description">Times are local to the selected location. Missing data is shown as a dash.</p>
+          <div class="table-scroll"><table><thead><tr><th scope="col">Time</th><th scope="col">Wave height</th><th scope="col">Wave period</th><th scope="col">Wave direction</th><th scope="col">Swell height</th><th scope="col">Swell period</th><th scope="col">Swell direction</th></tr></thead><tbody id="forecast-table"></tbody></table></div>
+        </details>
+      </div>
+    </section>
+  </main>
+  <footer id="about" class="site-footer">
+    <div class="shell footer-inner">
+      <div><a class="brand" href="/">sideline<span class="brand-dot">.</span></a><p>Made for the moments between tides.</p></div>
+      <div class="footer-copy"><p>Forecasts are model estimates, not observations or safety advice. Coastal accuracy and availability vary.</p><p><a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a> · Location data by <a href="https://www.geonames.org/">GeoNames</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></p><p>Wave model sources: <a href="https://marine.copernicus.eu/">Copernicus Marine Service</a> / <a href="https://meteofrance.com/">Météo-France</a>, <a href="https://www.ecmwf.int/">ECMWF</a>, <a href="https://www.weather.gov/ncep/">NOAA NCEP</a>, and <a href="https://www.dwd.de/">DWD</a>.</p><p>Data is presented in charts and local time. Open-Meteo's free API is for non-commercial use and is rate-limited.</p></div>
+    </div>
+  </footer>
+</body>
+</html>

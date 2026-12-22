@@ -1,0 +1,4 @@
+/.copilot-tracking/
+__pycache__/
+*.py[cod]
+.venv/
